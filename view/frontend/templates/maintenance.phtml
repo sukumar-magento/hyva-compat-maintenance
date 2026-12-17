@@ -1,0 +1,208 @@
+<?php
+/**
+ * Copyright © Mage2Expert. All rights reserved.
+ * See COPYING.txt for license details.
+ *
+ * Hyvä version of Mage2Expert_Maintenance::maintenance.phtml: same markup and behaviour, with the inline
+ * scripts registered for Hyvä's Content Security Policy. Styles come from view/frontend/tailwind/module.css.
+ */
+
+/** @var \Mage2Expert\Maintenance\Block\Maintenance $block */
+/** @var \Magento\Framework\Escaper $escaper */
+/** @var \Hyva\Theme\ViewModel\HyvaCsp $hyvaCsp */
+
+$bgImage   = $block->getBackgroundImageUrl();
+// Validate hex colors to prevent CSS injection
+$hexRe     = '/^#[0-9a-fA-F]{3,6}$/';
+$bgColor   = preg_match($hexRe, $block->getBackgroundColor()) ? $block->getBackgroundColor() : '#1a1a2e';
+$textColor = preg_match($hexRe, $block->getTextColor()) ? $block->getTextColor() : '#ffffff';
+
+if (!$bgImage) {
+    $bundledKey = $block->getBundledBackgroundKey();
+    if ($bundledKey) {
+        $bgImage = $block->getViewFileUrl(
+            'Mage2Expert_Maintenance::images/backgrounds/' . $bundledKey . '.svg'
+        );
+    }
+}
+
+// $bgStyle is assembled from URL-escaped image path and validated hex colors — safe in CSS context.
+// phpcs:ignore Magento2.Security.TemplateVars.Found
+$bgStyle = $bgImage
+    ? "background:url('" . $escaper->escapeUrl($bgImage)
+      . "') center center / cover no-repeat fixed;background-color:{$bgColor};"
+    : "background-color:{$bgColor};";
+
+// $customCss is admin-only configuration, output inside <style> tag — safe in CSS context.
+// phpcs:ignore Magento2.Security.TemplateVars.Found
+$customCss    = $block->getCustomCss();
+$subscribeUrl = $block->getSubscribeUrl();
+?>
+<style>
+    /* phpcs:disable Magento2.Security.TemplateVars.Found */
+    .maintenance-page{<?= /* @noEscape */ $bgStyle ?>color:<?= $escaper->escapeHtml($textColor) ?>;}
+    .maintenance-page .maintenance-overlay{<?= /* @noEscape */ ($bgImage ? '' : 'display:none;') ?>}
+    .maintenance-page .subscriber-btn{color:<?= $escaper->escapeHtml($bgColor) ?>;}
+    <?= /* @noEscape */ $customCss ?>
+    /* phpcs:enable Magento2.Security.TemplateVars.Found */
+</style>
+
+<?php if ($bgImage): ?><div class="maintenance-overlay"></div><?php endif ?>
+
+<div class="maintenance-container">
+
+    <?php if ($block->getLogoUrl()): ?>
+    <div class="maintenance-logo">
+        <img src="<?= $escaper->escapeUrl($block->getLogoUrl()) ?>"
+             alt="<?= $escaper->escapeHtml($block->getPageTitle()) ?>"/>
+    </div>
+    <?php endif ?>
+
+    <h1 class="maintenance-heading">
+        <?= $escaper->escapeHtml($block->getHeading()) ?>
+    </h1>
+
+    <?php if ($block->getDescription()): ?>
+    <p class="maintenance-description">
+        <?= /* @noEscape */ nl2br($escaper->escapeHtml($block->getDescription())) ?>
+    </p>
+    <?php endif ?>
+
+    <?php if ($block->isCountdownEnabled() && $block->getCountdownEndDate()): ?>
+    <div class="countdown-section">
+        <?php if ($block->getCountdownLabel()): ?>
+        <p class="countdown-label"><?= $escaper->escapeHtml($block->getCountdownLabel()) ?></p>
+        <?php endif ?>
+        <div class="countdown-timer" id="m2e-countdown"
+             data-end="<?= $escaper->escapeHtml($block->getCountdownEndDate()) ?>">
+            <div class="countdown-unit">
+                <span class="countdown-number" id="m2e-days">00</span>
+                <span class="countdown-text">Days</span>
+            </div>
+            <div class="countdown-unit">
+                <span class="countdown-number" id="m2e-hours">00</span>
+                <span class="countdown-text">Hours</span>
+            </div>
+            <div class="countdown-unit">
+                <span class="countdown-number" id="m2e-minutes">00</span>
+                <span class="countdown-text">Minutes</span>
+            </div>
+            <div class="countdown-unit">
+                <span class="countdown-number" id="m2e-seconds">00</span>
+                <span class="countdown-text">Seconds</span>
+            </div>
+        </div>
+    </div>
+    <?php endif ?>
+
+    <?php if ($block->isSubscriberEnabled()): ?>
+    <div class="subscriber-section">
+        <?php if ($block->getSubscriberHeading()): ?>
+        <p class="subscriber-heading"><?= $escaper->escapeHtml($block->getSubscriberHeading()) ?></p>
+        <?php endif ?>
+        <form class="subscriber-form" id="m2e-subscribe-form" novalidate>
+            <input class="subscriber-input"
+                   type="email"
+                   name="email"
+                   id="m2e-email"
+                   placeholder="Enter your email address"
+                   required
+                   autocomplete="email"/>
+            <button type="submit" class="subscriber-btn">
+                <?= $escaper->escapeHtml($block->getSubscriberButtonText()) ?>
+            </button>
+        </form>
+        <p class="subscriber-message" id="m2e-subscribe-msg" aria-live="polite"></p>
+    </div>
+    <?php endif ?>
+
+    <?php $socialLinks = $block->getSocialLinks(); ?>
+    <?php if (!empty($socialLinks)): ?>
+    <div class="social-section">
+        <div class="social-links">
+            <?php foreach ($socialLinks as $network => $info): ?>
+            <a class="social-link"
+               href="<?= $escaper->escapeUrl($info['url']) ?>"
+               target="_blank"
+               rel="noopener noreferrer"
+               title="<?= $escaper->escapeHtml($info['label']) ?>"
+               aria-label="<?= $escaper->escapeHtml($info['label']) ?>">
+                <svg viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                    <path d="<?= $escaper->escapeHtml($info['svg']) ?>"/>
+                </svg>
+            </a>
+            <?php endforeach ?>
+        </div>
+    </div>
+    <?php endif ?>
+
+</div>
+
+<?php if ($block->isCountdownEnabled() && $block->getCountdownEndDate()): ?>
+<script>
+(function () {
+    var endDate = new Date(document.getElementById('m2e-countdown').dataset.end).getTime();
+    function pad(n) { return String(n).padStart(2, '0'); }
+    function tick() {
+        var diff = endDate - Date.now();
+        if (diff <= 0) {
+            ['days', 'hours', 'minutes', 'seconds'].forEach(function (id) {
+                document.getElementById('m2e-' + id).textContent = '00';
+            });
+            return;
+        }
+        document.getElementById('m2e-days').textContent =
+            pad(Math.floor(diff / 86400000));
+        document.getElementById('m2e-hours').textContent =
+            pad(Math.floor((diff % 86400000) / 3600000));
+        document.getElementById('m2e-minutes').textContent =
+            pad(Math.floor((diff % 3600000) / 60000));
+        document.getElementById('m2e-seconds').textContent =
+            pad(Math.floor((diff % 60000) / 1000));
+        setTimeout(tick, 1000);
+    }
+    tick();
+}());
+</script>
+    <?php $hyvaCsp->registerInlineScript() ?>
+<?php endif ?>
+
+<?php if ($block->isSubscriberEnabled()): ?>
+<script>
+(function () {
+    var form    = document.getElementById('m2e-subscribe-form');
+    var msgEl   = document.getElementById('m2e-subscribe-msg');
+    var emailEl = document.getElementById('m2e-email');
+    var url     = '<?= $escaper->escapeJs($subscribeUrl) ?>';
+
+    form.addEventListener('submit', function (e) {
+        e.preventDefault();
+        msgEl.textContent = '';
+        msgEl.className   = 'subscriber-message';
+        var email = emailEl.value.trim();
+        if (!email) {
+            return;
+        }
+        var btn = form.querySelector('button[type=submit]');
+        btn.disabled = true;
+        var fd = new FormData();
+        fd.append('email', email);
+        fetch(url, { method: 'POST', body: fd })
+            .then(function (r) { return r.json(); })
+            .then(function (data) {
+                msgEl.textContent = data.message || '';
+                msgEl.className = 'subscriber-message ' + (data.success ? 'success' : 'error');
+                if (data.success) {
+                    form.reset();
+                }
+            })
+            .catch(function () {
+                msgEl.textContent = 'An error occurred. Please try again.';
+                msgEl.className   = 'subscriber-message error';
+            })
+            .finally(function () { btn.disabled = false; });
+    });
+}());
+</script>
+    <?php $hyvaCsp->registerInlineScript() ?>
+<?php endif ?>
